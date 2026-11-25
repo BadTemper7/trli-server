@@ -72,6 +72,8 @@ const gateInSchema = new mongoose.Schema({
   inspection: { type: gateInInspectionSchema, default: () => ({}) },
   payment: { type: paymentSchema, default: () => ({}) },
   actualGateInAt: { type: Date, default: null },
+  passReference: {type:String,default:null},
+  passUsedAt: {type:Date,default:null},
   processedBy: { type: String, default: null },
   remarks: { type: String, default: '' },
 }, { _id: false });
@@ -95,6 +97,8 @@ const gateOutSchema = new mongoose.Schema({
   driverName: { type: String, default: '' },
   payment: { type: paymentSchema, default: () => ({}) },
   approvedAt: { type: Date, default: null },
+  passReference: {type:String,default:null},
+  passUsedAt: {type:Date,default:null},
   approvedBy: { type: String, default: null },
   readyForReleaseAt: { type: Date, default: null },
   // Recorded by the approving admin, before Gate-out payment verification.
@@ -191,6 +195,9 @@ schema.index(
     name: 'unique_active_storage_position',
   },
 );
+
+schema.index({'gateIn.passReference':1},{name:'unique_gate_in_pass_reference',unique:true,partialFilterExpression:{'gateIn.passReference':{$type:'string'}}});
+schema.index({'gateOut.passReference':1},{name:'unique_gate_out_pass_reference',unique:true,partialFilterExpression:{'gateOut.passReference':{$type:'string'}}});
 
 // Table and queue indexes: equality restrictions before stable sort + _id.
 // Global admin chronology when the query has no company equality filter.

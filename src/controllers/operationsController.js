@@ -1,3 +1,4 @@
+import {newGatePassReference,requireValidGateOutPass,passUsageStatus,passReferenceFor,isPassReference} from '../utils/gatePassReference.js';
 import { listActiveInventory, inventoryItemView } from '../services/inventoryService.js';
 import HistoricalContainer from '../models/HistoricalContainer.js';
 import { ACTIVE_HISTORICAL, getStoredOccupancy } from '../services/storageAssignmentService.js';
@@ -474,7 +475,7 @@ export const processGateIn = asyncHandler(async (req,res) => {
       if(changed.length)throw new AppError('Booking details cannot be changed after payment verification. Contact billing for an adjustment before Gate-in.',409);
       item.gateIn.inspection=inspection;
       item.status='GATED_IN';item.statusHistory.push({status:'GATED_IN',changedAt:now,note:String(req.body?.remarks||'').slice(0,500)});
-      item.gateIn.actualGateInAt=now;item.gateIn.processedBy=adminId(req);item.gateIn.remarks=String(req.body?.remarks||'').slice(0,500);
+      item.gateIn.actualGateInAt=now;item.gateIn.passReference=newGatePassReference('GATE_IN',now);item.gateIn.passUsedAt=now;item.gateIn.processedBy=adminId(req);item.gateIn.remarks=String(req.body?.remarks||'').slice(0,500);
       item.inventory.status='IN_YARD';item.inventory.receivedAt=now;item.inventory.receivedBy=adminId(req);
       item.inventory.condition=[...inspection.containerCondition];
       item.inventory.sealNumber=inspection.sealNumber;
@@ -624,6 +625,8 @@ export const approveGateOut = asyncHandler(async (req, res) => {
   const payment = await paymentSummary(item, 'GATE_OUT');
   await requirePaid(item,'GATE_OUT');
   const now = new Date();
+  item.gateOut.approvalStatus = 'APPROVED';
+  item.gateOut.passReference = item.gateOut.passReference || newGatePassReference('GATE_OUT',now);
   item.gateOut.approvedAt = now;
   item.gateOut.approvedBy = adminId(req);
   item.gateOut.readyForReleaseAt = now;
@@ -651,9 +654,10 @@ export const releaseContainer = asyncHandler(async (req,res) => {
       const Invoice=(await import('../models/Invoice.js')).default;
       if(!await Invoice.exists({booking:item._id,type:'GATE_OUT',status:'PAID',balance:0}).session(session))throw new AppError('Gate-out invoice is not verified.',409);
       if(!item.gateIn?.actualGateInAt||!item.gateOut?.approvedAt||item.gateOut?.releasedAt)throw new AppError('Invalid gate-out release status.',409);
+      requireValidGateOutPass(item,req.body?.passReference);
       oldStorage=item.storage?.block?{block:item.storage.block,bay:item.storage.bay,row:item.storage.row,tier:item.storage.tier}:null;
       now=new Date();
-      item.gateOut.approvalStatus='RELEASED';item.gateOut.releasedAt=now;item.gateOut.releasedBy=adminId(req);
+      item.gateOut.approvalStatus='RELEASED';item.gateOut.releasedAt=now;item.gateOut.passUsedAt=now;item.gateOut.releasedBy=adminId(req);
       // Actual release duration follows the inclusive Manila calendar-day policy.
       // Existing paid invoices remain immutable and are not recalculated here.
       item.gateOut.finalDaysInTerminal=storageDaysBetween(item.gateIn.actualGateInAt,now,'CALENDAR_DAYS');
@@ -666,7 +670,7 @@ export const releaseContainer = asyncHandler(async (req,res) => {
       await item.save({session});
       if(oldStorage?.block)await StorageMovement.create([{container:item._id,action:'REMOVED',from:oldStorage,performedBy:adminId(req),performedAt:now}],{session});
       await enqueueBookingMail(item,{event:'CONTAINER_RELEASED',title:'Container released',message:`Your container was physically released on ${now.toLocaleString('en-PH',{timeZone:'Asia/Manila'})}.`},session);
-      await auditAdminAction({performedBy:req.admin._id,action:'CONTAINER_RELEASED',changes:{module:'GATE_OUT',bookingReference:item.bookingReference,containerNumber:item.containerNumber,releasedAt:now,gateInAt:item.gateIn.actualGateInAt,storageDurationDays:item.gateOut.finalDaysInTerminal,remarks:item.gateOut.remarks},session});
+      await auditAdminAction({performedBy:req.admin._id,action:'CONTAINER_RELEASED',changes:{module:'GATE_OUT',bookingReference:item.bookingReference,containerNumber:item.containerNumber,releasedAt:now,passReference:item.gateOut.passReference,gateInAt:item.gateIn.actualGateInAt,storageDurationDays:item.gateOut.finalDaysInTerminal,remarks:item.gateOut.remarks},session});
       id=item._id;
     });
   }finally{await session.endSession();}
@@ -676,4 +680,21 @@ export const releaseContainer = asyncHandler(async (req,res) => {
   emitToAdminModule(MODULES.INVENTORY,'inventory:updated',data);
   emitToAdminModule(MODULES.STORAGE_MONITORING,'storage:container-removed',{id:String(item._id),containerNumber:item.containerNumber});
   res.json({success:true,message:'Physical container release recorded.',data});
+});
+
+
+/** Gate staff can check a printed reference without modifying the actual movement.
+ * A VALID Gate-out pass becomes USED only when physical release commits.
+ */
+export const checkGatePass=asyncHandler(async(req,res)=>{
+  const type=req.params.type==='gate-in'?'GATE_IN':'GATE_OUT';
+  const reference=String(req.body?.reference||'').trim().toUpperCase();
+  if(!isPassReference(reference,type))throw new AppError('Enter a valid Gate Pass reference.',400);
+  const field=type==='GATE_IN'?'gateIn.passReference':'gateOut.passReference';
+  const booking=await PreAdvice.findOne({[field]:reference,deletedAt:null}).select('bookingReference containerNumber gateIn gateOut deletedAt').lean();
+  const historic=booking?null:await HistoricalContainer.findOne({[field]:reference,deletedAt:null}).select('bookingReference containerNumber gateIn gateOut approvals deletedAt').lean();
+  const found=booking||historic;
+  if(!found)return res.json({success:true,data:{valid:false,status:'NOT_FOUND'}});
+  const status=passUsageStatus({...found,gateOut:{...found.gateOut,approvalStatus:historic?(historic.approvals?.gateOut?(historic.gateOut?.releasedAt?'RELEASED':'APPROVED'):'NONE'):found.gateOut?.approvalStatus}},type);
+  res.json({success:true,data:{valid:status==='VALID',status,reference,bookingReference:found.bookingReference,containerNumber:found.containerNumber}});
 });

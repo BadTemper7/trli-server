@@ -29,7 +29,8 @@
     "explain:tables": "node scripts/explainTableQueries.js",
     "benchmark:tables": "node scripts/benchmarkTableQueries.js",
     "migrate:vat-exclusive": "node scripts/migrateVatExclusive.js",
-    "migrate:storage-claims": "node scripts/migrateStorageClaims.js"
+    "migrate:storage-claims": "node scripts/migrateStorageClaims.js",
+    "migrate:gate-pass-references": "node scripts/migrateGatePassReferences.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",

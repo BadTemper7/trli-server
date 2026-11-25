@@ -10,7 +10,7 @@ import {
   listGateIn, inspectGateIn, submitGateInPayment, cancelGateInPayment, processGateIn,
   listInventory, updateInventory, updateInventoryBySource,
   listGateOut, requestGateOut, submitGateOutPayment, approveGateOut,
-  listRelease, releaseContainer, operationSummary,
+  listRelease, releaseContainer, operationSummary, checkGatePass,
 } from '../controllers/operationsController.js';
 
 const router = Router();
@@ -22,6 +22,9 @@ router.get('/pre-advice/:id/documents/:documentId', validateId(), validateId('do
 router.get('/pre-advice/:id', validateId(), requirePermission(MODULES.PRE_ADVICE, ACTIONS.VIEW), getAdminPreAdvice);
 router.post('/pre-advice/:id/approve', validateId(), requirePermission(MODULES.PRE_ADVICE, ACTIONS.EDIT), approvePreAdvice);
 router.post('/pre-advice/:id/reject', validateId(), requirePermission(MODULES.PRE_ADVICE, ACTIONS.EDIT), rejectPreAdvice);
+
+router.post('/gate-in/pass/verify',requirePermission(MODULES.GATE_IN,ACTIONS.VIEW),(req,res,next)=>{req.params.type='gate-in';return checkGatePass(req,res,next);});
+router.post('/gate-out/pass/verify',requirePermission(MODULES.GATE_OUT,ACTIONS.VIEW),(req,res,next)=>{req.params.type='gate-out';return checkGatePass(req,res,next);});
 
 router.get('/gate-in', requirePermission(MODULES.GATE_IN, ACTIONS.VIEW), listGateIn);
 router.get('/gate-in/summary', requirePermission(MODULES.GATE_IN, ACTIONS.VIEW), (req,res,next)=>{req.params.resource='gate-in';return operationSummary(req,res,next);});
@@ -45,6 +48,7 @@ router.get('/gate-out/:id/invoice',validateId(),requirePermission(MODULES.GATE_O
 
 
 
+router.post('/release/pass/verify',requirePermission(MODULES.RELEASE_CONTAINER,ACTIONS.VIEW),(req,res,next)=>{req.params.type='gate-out';return checkGatePass(req,res,next);});
 router.get('/release', requirePermission(MODULES.RELEASE_CONTAINER, ACTIONS.VIEW), listRelease);
 router.get('/release/summary', requirePermission(MODULES.RELEASE_CONTAINER, ACTIONS.VIEW), (req,res,next)=>{req.params.resource='release';return operationSummary(req,res,next);});
 router.get('/release/:id/pass',validateId(),requirePermission(MODULES.RELEASE_CONTAINER,ACTIONS.VIEW),downloadReleasePass);

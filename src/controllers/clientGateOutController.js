@@ -1,3 +1,4 @@
+import {newGatePassReference} from '../utils/gatePassReference.js';
 import {sendStoredDocument} from '../utils/storedDocuments.js';
 import mongoose from 'mongoose';
 import fs from 'fs/promises';
@@ -217,7 +218,7 @@ export const reviewClientGateOut=asyncHandler(async(req,res)=>{
       conditionUponRelease=parseGateOutReleaseCondition(req.body?.conditionUponRelease);
       conditionRemarks=parseGateOutReleaseRemarks(req.body?.remarks);
       booking.gateOut.approvalStatus='APPROVED';booking.gateOut.payment.status='VERIFIED';
-      booking.gateOut.approvedAt=new Date();booking.gateOut.approvedBy=String(req.admin._id);
+      booking.gateOut.approvedAt=new Date();booking.gateOut.passReference=booking.gateOut.passReference||newGatePassReference('GATE_OUT',booking.gateOut.approvedAt);booking.gateOut.approvedBy=String(req.admin._id);
       booking.gateOut.conditionUponRelease=conditionUponRelease;
       booking.gateOut.conditionRemarks=conditionRemarks;
       booking.gateOut.conditionRecordedAt=booking.gateOut.approvedAt;
@@ -256,7 +257,7 @@ export const reviewClientGateOut=asyncHandler(async(req,res)=>{
      payment.status='VERIFIED';
      invoice.status='PAID';invoice.paidAmount=invoice.total;invoice.balance=0;invoice.paidAt=new Date();invoice.verifiedBy=req.admin._id;
      booking.gateOut.approvalStatus='APPROVED';booking.gateOut.payment.status='VERIFIED';
-     booking.gateOut.approvedAt=new Date();booking.gateOut.approvedBy=String(req.admin._id);
+     booking.gateOut.approvedAt=new Date();booking.gateOut.passReference=booking.gateOut.passReference||newGatePassReference('GATE_OUT',booking.gateOut.approvedAt);booking.gateOut.approvedBy=String(req.admin._id);
      booking.gateOut.conditionUponRelease=conditionUponRelease;
      booking.gateOut.conditionRemarks=conditionRemarks;
      booking.gateOut.conditionRecordedAt=booking.gateOut.approvedAt;

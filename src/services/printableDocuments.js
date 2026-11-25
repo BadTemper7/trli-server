@@ -91,7 +91,7 @@ function makePdf(pages) {
   return Buffer.from(out,'latin1');
 }
 
-function header(page, title, green, reference, stampAt, status) {
+function header(page, title, green, reference, stampAt, status, passReference='') {
   const accent=green?C.green:C.blue;
   page.rect(19,17,page.width-38,page.height-34,null,accent,1.15);
   page.rect(25,26,240,52,C.light,null);
@@ -100,11 +100,11 @@ function header(page, title, green, reference, stampAt, status) {
   page.text(102,51,'LOGISTICS INC.',9,{bold:true,color:C.gray});
   page.rect(279,26,page.width-304,43,accent,null);
   page.text(279+(page.width-304)/2,32,title,22,{bold:true,color:C.white,align:'center'});
-  page.text(280,76,'Booking Ref: '+val(reference,'N/A'),9,{bold:true,color:C.ink,maxWidth:360});
-  page.text(page.width-30,76,stamp(stampAt),8,{color:C.gray,align:'right'});
+  page.text(280,76,'Booking Ref: '+val(reference,'N/A'),9,{bold:true,color:C.ink,maxWidth:270});
+  page.text(page.width-30,76,'PASS REF: '+val(passReference,'REFERENCE NOT ISSUED'),9,{bold:true,color:C.red,align:'right'});
   page.rect(25,93,page.width-50,23,C.light,C.line);
   page.text(34,98,'Document Status: '+upper(status),10,{bold:true,color:accent});
-  page.text(page.width-34,100,'Date/time: Asia/Manila',8,{color:C.gray,align:'right'});
+  page.text(page.width-34,100,stamp(stampAt)+' (Asia/Manila)',8,{color:C.gray,align:'right'});
 }
 
 function passData(page, booking, type) {
@@ -160,17 +160,24 @@ function passData(page, booking, type) {
 }
 
 /** Prints a one-page form, using real stored details. Not a booking approval. */
-export function renderGatePassPdf({booking,type,now=new Date()}) {
+export function renderGatePassPdf({booking,type,now=new Date(),previewOnly=false}) {
   if(!['GATE_IN','GATE_OUT'].includes(type))throw new Error('Unknown gate pass type');
   const page=new Page(842,595);
   const entered=!!booking.gateIn?.actualGateInAt;
   const approved=booking.gateOut?.approvalStatus==='APPROVED'||booking.gateOut?.approvalStatus==='RELEASED';
   const status=type==='GATE_IN'?(entered?'GATE-IN CONFIRMED':'INSPECTION COPY - ENTRY NOT YET CONFIRMED')
     : booking.gateOut?.releasedAt?'RELEASED':approved?'APPROVED FOR RELEASE':'DRAFT - NOT VALID FOR RELEASE';
+  const pass=type==='GATE_IN'?booking.gateIn:booking.gateOut;
   header(page,type==='GATE_IN'?'GATE-IN PASS':'GATE-OUT PASS',type==='GATE_IN',booking.bookingReference,
     type==='GATE_IN'?(booking.gateIn?.actualGateInAt||booking.scheduledGateDateIn):
-    (booking.gateOut?.releasedAt||booking.gateOut?.approvedAt||now),status);
+    (booking.gateOut?.releasedAt||booking.gateOut?.approvedAt||now),previewOnly?'CLIENT VIEW ONLY - '+status:status,pass?.passReference);
   passData(page,booking,type);
+  // Persisted reference at the top of the form is the authority checked by
+  // gate staff. Client previews are explicitly marked view-only.
+  if(pass?.passUsedAt||type==='GATE_IN'&&pass?.actualGateInAt||type==='GATE_OUT'&&pass?.releasedAt){
+    page.rect(530,93,260,22,C.white,C.red,1.1);
+    page.text(660,98,'USED - NOT VALID FOR RE-ENTRY',10,{bold:true,color:C.red,align:'center'});
+  }
   return makePdf([page]);
 }
 

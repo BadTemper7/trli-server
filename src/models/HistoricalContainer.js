@@ -12,15 +12,17 @@ const schema=new mongoose.Schema({
   sealNumber:String,remarks:String,
   bookingReference:{type:String,default:''},invoiceReferences:[String],paymentReferences:[String],
   status:{type:String,enum:['UNKNOWN','BOOKED','GATED_IN','STORED','GATE_OUT_APPROVED','RELEASED','CANCELLED'],default:'UNKNOWN',index:true},
-  gateIn:{actualGateInAt:Date,remarks:String,inspection:{status:{type:String,enum:['PENDING','ACCEPTED','REJECTED'],default:'PENDING'},sealNumber:String,sealIntact:Boolean,containerCondition:[String],remarks:String}},
+  gateIn:{actualGateInAt:Date,passReference:{type:String,default:null},passUsedAt:Date,remarks:String,inspection:{status:{type:String,enum:['PENDING','ACCEPTED','REJECTED'],default:'PENDING'},sealNumber:String,sealIntact:Boolean,containerCondition:[String],remarks:String}},
   inventory:{status:{type:String,enum:['IN_YARD','IN_STORAGE','RELEASE_PENDING','RELEASED'],default:'IN_YARD'},receivedAt:Date,condition:[String],sealNumber:String,notes:String},
   storage:{storedAt:Date,location:String,remarks:String,block:{type:mongoose.Schema.Types.ObjectId,ref:'StorageBlock',default:null},bay:Number,row:Number,tier:Number,status:{type:String,enum:['WAITING_STORAGE','STORED','RELEASED'],default:null}},
-  gateOut:{approvedAt:Date,scheduledDate:String,scheduledTime:String,releasedAt:Date,remarks:String,approvalStatus:{type:String,default:'NONE'}},
+  gateOut:{approvedAt:Date,passReference:{type:String,default:null},passUsedAt:Date,scheduledDate:String,scheduledTime:String,releasedAt:Date,remarks:String,approvalStatus:{type:String,default:'NONE'}},
   approvals:{gateIn:{type:Boolean,default:false},gateOut:{type:Boolean,default:false}},
   originTransactionDate:Date,
   deletedAt:{type:Date,default:null},deletedBy:{type:mongoose.Schema.Types.ObjectId,ref:'AdminUser',default:null},
   history:[auditEntry],createdBy:{type:mongoose.Schema.Types.ObjectId,ref:'AdminUser'},updatedBy:{type:mongoose.Schema.Types.ObjectId,ref:'AdminUser'},
 },{timestamps:true});
+schema.index({'gateIn.passReference':1},{name:'unique_historical_gate_in_pass',unique:true,partialFilterExpression:{'gateIn.passReference':{$type:'string'}}});
+schema.index({'gateOut.passReference':1},{name:'unique_historical_gate_out_pass',unique:true,partialFilterExpression:{'gateOut.passReference':{$type:'string'}}});
 schema.index({'storage.block':1,status:1,deletedAt:1},{name:'idx_historical_active_storage'});
 schema.index({containerNumber:1},{unique:true,partialFilterExpression:{deletedAt:null,status:{$in:['GATED_IN','STORED','GATE_OUT_APPROVED']}},name:'unique_active_imported_container'});
 schema.index({deletedAt:1,company:1,createdAt:-1,_id:-1},{name:'idx_historical_company_created'});

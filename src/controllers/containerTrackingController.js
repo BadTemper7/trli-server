@@ -1,3 +1,4 @@
+import {newGatePassReference,passReferenceFor} from '../utils/gatePassReference.js';
 import mongoose from 'mongoose';
 import PreAdvice from '../models/PreAdvice.js';
 import HistoricalContainer from '../models/HistoricalContainer.js';
@@ -163,6 +164,9 @@ export const addHistorical=asyncHandler(async(req,res)=>{
   if(['GATED_IN','STORED','GATE_OUT_APPROVED'].includes(data.status))await ensureNoActiveDuplicate(data.containerNumber);
   const doc=new HistoricalContainer({...data,createdBy:req.admin._id,updatedBy:req.admin._id});
   validateHistoryChronology(doc.toObject());
+  // Only issue references after the historical approval evidence is present.
+  if(doc.approvals?.gateIn && doc.gateIn?.actualGateInAt){doc.gateIn.passReference=newGatePassReference('GATE_IN',new Date(doc.gateIn.actualGateInAt));doc.gateIn.passUsedAt=doc.gateIn.actualGateInAt;}
+  if(doc.approvals?.gateOut && doc.gateOut?.approvedAt){doc.gateOut.passReference=newGatePassReference('GATE_OUT',new Date(doc.gateOut.approvedAt));if(doc.gateOut.releasedAt)doc.gateOut.passUsedAt=doc.gateOut.releasedAt;}
   const session=await mongoose.startSession();
   try { await session.withTransaction(async()=>{
     if (doc.storage?.block) {
@@ -315,8 +319,9 @@ export const printPass=asyncHandler(async(req,res)=>{
   const doc=await load(source,req.params.id,req.companyId);
   const authorized=source==='live'?(type==='GATE_IN'?canPrintGateIn(doc):canPrintGateOut(doc)):canPrintHistorical(doc,type);
   if(!authorized)throw new AppError('This pass is unavailable until the applicable approval is recorded.',403);
+  if(!passReferenceFor(doc,type))throw new AppError('This older pass needs a reference. Ask an administrator to run the gate-pass reference migration.',409);
   const booking=source==='live'?doc:{...doc,gateIn:{...doc.gateIn,inspection:doc.gateIn?.inspection||{status:'ACCEPTED'}},gateOut:{...doc.gateOut,approvalStatus:doc.approvals?.gateOut?'APPROVED':'NONE'}};
-  const data=renderGatePassPdf({booking,type});
-  res.type('application/pdf').set('Cache-Control','private,no-store').set('Content-Disposition',`${req.query.download==='1'?'attachment':'inline'}; filename="${String(doc.containerNumber).replace(/[^A-Z0-9-]/ig,'')}-${type.toLowerCase()}-pass.pdf"`).send(data);
+  const data=renderGatePassPdf({booking,type,previewOnly:Boolean(req.companyId)});
+  res.type('application/pdf').set('Cache-Control','private,no-store').set('Content-Disposition',`${req.companyId?'inline':req.query.download==='1'?'attachment':'inline'}; filename="${String(doc.containerNumber).replace(/[^A-Z0-9-]/ig,'')}-${type.toLowerCase()}-pass.pdf"`).send(data);
 });
 export const clientPass=(req,res,next)=>{req.companyId=req.user.company._id;return printPass(req,res,next);};
