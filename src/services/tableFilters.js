@@ -58,6 +58,9 @@ export function buildOperationFilter(query, kind) {
       : kind === 'gate-out' ? ['GATE_OUT_PAYMENT_PENDING','GATE_OUT_PAYMENT_SUBMITTED'] : ['READY_FOR_RELEASE'];
     filter.workflowStage = stage ? (stages.includes(stage) ? stage : { $in: [] }) : { $in: stages };
     if (kind === 'gate-in') {
+      // Expired/cancelled bookings keep their original workflow history, but
+      // must never appear in the active physical Gate-in or payment queue.
+      filter.status = { $nin: ['CANCELLED', 'REJECTED'] };
       const queue = enumParam(query, 'queue', ['ALL', 'PAYMENT', 'READY', 'REJECTED'], 'ALL');
       if (queue === 'REJECTED') filter['gateIn.inspection.status'] = 'REJECTED';
       else if (queue !== 'ALL') {

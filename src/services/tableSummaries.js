@@ -37,7 +37,9 @@ export async function invoiceSummary(filter) {
     cancelled: countIf({ $eq: ['$status', 'CANCELLED'] }), void: countIf({ $eq: ['$status', 'VOID'] }),
     totalAmount: { $sum: '$total' }, vatAmount: { $sum: '$vat' },
     vatableSales: { $sum: '$vatableSales' }, nonVatableSales: { $sum: '$nonVatableSales' },
-    amountPaid: { $sum: '$paidAmount' }, outstandingBalance: { $sum: '$balance' },
+    amountPaid: { $sum: '$paidAmount' },
+    // Cancelled/void bills remain in history but are not collectible debt.
+    outstandingBalance: { $sum: { $cond: [{ $in: ['$status', ['CANCELLED', 'VOID']] }, 0, '$balance'] } },
   } }]);
   return { ...blankInvoice(), ...data, _id: undefined };
 }

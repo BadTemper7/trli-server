@@ -4,6 +4,7 @@ import app from './app.js'
 import { connectDB } from './config/db.js'
 import { initSocket } from './socket/index.js'
 import {drainEmailOutbox} from './services/transactionalMail.js'
+import {runGateInAutoCancellation} from './services/gateInAutoCancellationService.js'
 
 const PORT = Number(process.env.PORT || 5000)
 
@@ -30,6 +31,17 @@ function startServer() {
 
       const mailTimer = setInterval(() => drainEmailOutbox().catch(error => console.error('SMTP outbox retry:',error)), 30000)
       mailTimer.unref()
+      // Independent of browser sessions: unpaid approved bookings expire after
+      // their scheduled Gate-in time. Every update is rechecked in MongoDB.
+      if (process.env.GATE_IN_AUTO_CANCEL_ENABLED === 'true') {
+        const runDeadlineSweep = () => runGateInAutoCancellation().catch(error =>
+          console.error('[GATE_IN_AUTO_CANCEL_FAILED]', { message: error.message }));
+        runDeadlineSweep();
+        const deadlineTimer = setInterval(runDeadlineSweep, 15000);
+        deadlineTimer.unref();
+      } else {
+        console.warn('[GATE_IN_AUTO_CANCEL_DISABLED] Review overdue bookings with npm run audit:gate-in-deadlines, then set GATE_IN_AUTO_CANCEL_ENABLED=true.');
+      }
       drainEmailOutbox().catch(error => console.error('SMTP outbox:',error))
       server.on('error', (error) => {
         console.error('HTTP server error:', error)

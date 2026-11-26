@@ -25,6 +25,7 @@ import { emitToAdminModule, getIO } from '../socket/index.js';
 import { MODULES } from '../constants/permissions.js';
 import {paymentReviewFailure} from '../utils/financialReviewErrors.js';
 import { createNotification } from '../services/notificationService.js';
+import { requireOpenGateInPaymentWindow } from '../utils/gateInPaymentDeadline.js';
 
 const owner = (req) => req.user.company._id;
 const filterFor = (req) => req.user ? { company: owner(req) } : {};
@@ -71,6 +72,7 @@ export const ensureClientInvoice = asyncHandler(async (req,res) => {
   const type=String(req.body.type||'GATE_IN').toUpperCase();
   if(type!=='GATE_IN')throw new AppError('Gate-out invoices are created by the combined request and payment action.',409);
   if(!['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))throw new AppError('Pre-advice approval is required.',409);
+  if(booking.status==='CANCELLED')throw new AppError('Cancelled bookings cannot generate new Gate-in invoices.',409);
   const invoice=await buildInvoice(booking,'GATE_IN');
   res.json({success:true,data:{invoice}});
 });
@@ -87,6 +89,7 @@ export const selectClientCashPayment = asyncHandler(async (req, res) => {
   const booking = await PreAdvice.findOne({ _id: invoice.booking, company: owner(req) });
   if (!booking || !['READY_FOR_GATE_IN'].includes(booking.workflowStage))
     throw new AppError('This booking is not available for a new cash-payment selection.', 409);
+  requireOpenGateInPaymentWindow(booking);
   const changed = booking.gateIn.payment.method !== 'CASH';
   if (changed) {
     booking.gateIn.payment.method = 'CASH';
@@ -123,6 +126,7 @@ export const submitProof = asyncHandler(async (req,res) => {
         if(!invoice)throw new AppError('Gate-in invoice is not available for payment.',409);
         const booking=await PreAdvice.findOne({_id:invoice.booking,company:owner(req)}).session(session);
         if(!booking||!['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))throw new AppError('Booking is not eligible for gate-in payment.',409);
+        requireOpenGateInPaymentWindow(booking);
         bookingReference=booking.bookingReference;
         const amount=Number(req.body.amount);
         if(!Number.isFinite(amount)||Math.abs(amount-invoice.balance)>0.001)throw new AppError('Payment amount must match the invoice.',400);
@@ -181,6 +185,7 @@ export const reviewPayment = asyncHandler(async (req,res) => {
       if(!invoice)throw new AppError('Gate-in invoice is not awaiting verification. Refresh the booking.',409);
       booking=await PreAdvice.findById(payment.booking).session(session);
       if(!booking||!['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))throw new AppError('Booking is no longer waiting for Gate-in payment verification.',409);
+      if(booking.status==='CANCELLED')throw new AppError('Booking was cancelled before payment verification. Contact the terminal.',409);
       if(!booking.gateIn?.payment)throw new AppError('Booking does not have a Gate-in payment state. Contact technical support.',409);
       if(decision==='APPROVE') {
         if(!Number.isFinite(Number(payment.amount)) || Math.abs(Number(payment.amount)-Number(invoice.balance))>0.001)throw new AppError('Payment amount does not match the invoice total.',409);

@@ -162,6 +162,8 @@ const schema = new mongoose.Schema({
     cancelledAt: { type: Date, default: null },
     cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'ClientUser', default: null },
     reason: { type: String, default: '' },
+    source: { type: String, default: '' },
+    scheduledPaymentDeadlineAt: { type: Date, default: null },
   },
   workflowStage: {
     type: String,
@@ -195,6 +197,10 @@ schema.index(
     name: 'unique_active_storage_position',
   },
 );
+
+// Efficient scheduled Gate-in payment cancellation scans.
+schema.index({status:1,workflowStage:1,scheduledGateDateIn:1,scheduledGateTimeIn:1,_id:1},
+  {name:'idx_gatein_unpaid_deadline'});
 
 schema.index({'gateIn.passReference':1},{name:'unique_gate_in_pass_reference',unique:true,partialFilterExpression:{'gateIn.passReference':{$type:'string'}}});
 schema.index({'gateOut.passReference':1},{name:'unique_gate_out_pass_reference',unique:true,partialFilterExpression:{'gateOut.passReference':{$type:'string'}}});

@@ -12,6 +12,7 @@ import { auditAdminAction } from '../services/adminAuditService.js';
 import { clearSummaryCache } from '../utils/summaryCache.js';
 import { emitToAdminModule, getIO } from '../socket/index.js';
 import { createNotification } from '../services/notificationService.js';
+import { requireOpenGateInPaymentWindow } from '../utils/gateInPaymentDeadline.js';
 
 const stagePermission = type => type === 'GATE_OUT' ? MODULES.GATE_OUT : MODULES.GATE_IN;
 function validateDate(value) {
@@ -66,6 +67,8 @@ export const addManualFinancialTransaction = asyncHandler(async(req,res) => {
       const booking=await PreAdvice.findById(invoice.booking).session(session);
       if(!booking)throw new AppError('Booking not found.',404);
       if(booking.gateOut?.releasedAt)throw new AppError('Cannot post financial transactions after physical release.',409);
+      if(booking.status==='CANCELLED')throw new AppError('Cancelled bookings cannot accept additional charges or payments.',409);
+      if(kind==='PAYMENT'&&invoice.type==='GATE_IN')requireOpenGateInPaymentWindow(booking);
       if(invoice.type==='GATE_IN'&&booking.gateIn?.actualGateInAt)throw new AppError('Gate-in charges are frozen after physical entry.',409);
       const id=new mongoose.Types.ObjectId();
       const common={_id:id,invoice:invoice._id,booking:invoice.booking,company:invoice.company,

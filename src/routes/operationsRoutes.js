@@ -10,7 +10,7 @@ import {
   listGateIn, inspectGateIn, submitGateInPayment, cancelGateInPayment, processGateIn,
   listInventory, updateInventory, updateInventoryBySource,
   listGateOut, requestGateOut, submitGateOutPayment, approveGateOut,
-  listRelease, releaseContainer, operationSummary, checkGatePass,
+  listRelease, releaseContainer, ensureReleasePassReference, operationSummary, checkGatePass,
 } from '../controllers/operationsController.js';
 
 const router = Router();
@@ -51,6 +51,7 @@ router.get('/gate-out/:id/invoice',validateId(),requirePermission(MODULES.GATE_O
 router.post('/release/pass/verify',requirePermission(MODULES.RELEASE_CONTAINER,ACTIONS.VIEW),(req,res,next)=>{req.params.type='gate-out';return checkGatePass(req,res,next);});
 router.get('/release', requirePermission(MODULES.RELEASE_CONTAINER, ACTIONS.VIEW), listRelease);
 router.get('/release/summary', requirePermission(MODULES.RELEASE_CONTAINER, ACTIONS.VIEW), (req,res,next)=>{req.params.resource='release';return operationSummary(req,res,next);});
+router.post('/release/:id/pass/ensure',validateId(),requirePermission(MODULES.RELEASE_CONTAINER,ACTIONS.PROCESS),ensureReleasePassReference);
 router.get('/release/:id/pass',validateId(),requirePermission(MODULES.RELEASE_CONTAINER,ACTIONS.VIEW),downloadReleasePass);
 router.get('/release/:id/invoice',validateId(),requirePermission(MODULES.RELEASE_CONTAINER,ACTIONS.VIEW),(req,res,next)=>{req.params.type='gate-out';return downloadOperationalInvoice(req,res,next);});
 router.post('/release/:id', validateId(), requirePermission(MODULES.RELEASE_CONTAINER, ACTIONS.PROCESS), releaseContainer);

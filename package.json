@@ -30,7 +30,8 @@
     "benchmark:tables": "node scripts/benchmarkTableQueries.js",
     "migrate:vat-exclusive": "node scripts/migrateVatExclusive.js",
     "migrate:storage-claims": "node scripts/migrateStorageClaims.js",
-    "migrate:gate-pass-references": "node scripts/migrateGatePassReferences.js"
+    "migrate:gate-pass-references": "node scripts/migrateGatePassReferences.js",
+    "audit:gate-in-deadlines": "node scripts/auditGateInPaymentDeadlines.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",

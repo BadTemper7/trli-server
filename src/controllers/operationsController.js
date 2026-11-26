@@ -26,6 +26,7 @@ import { buildOperationFilter } from '../services/tableFilters.js';
 import { getOperationSummary } from '../services/tableSummaries.js';
 import { listDocuments } from '../utils/tableQuery.js';
 import { clearSummaryCache } from '../utils/summaryCache.js';
+import { requireOpenGateInPaymentWindow } from '../utils/gateInPaymentDeadline.js';
 
 const adminId = (req) => String(req.admin?._id || req.admin?.id || 'admin');
 
@@ -250,6 +251,7 @@ export const approvePreAdvice = asyncHandler(async (req, res) => {
     await session.withTransaction(async()=>{
       booking=await PreAdvice.findOne({_id:req.params.id,status:'SUBMITTED',workflowStage:'BOOKING_SUBMITTED'}).session(session);
       if(!booking)throw new AppError('Only pending pre-advice can be approved.',409);
+      requireOpenGateInPaymentWindow(booking);
       const now=new Date();
       booking.status='READY_FOR_GATE_IN';booking.statusHistory.push({status:'READY_FOR_GATE_IN',changedAt:now,note:String(req.body?.note||'')});
       booking.preAdviceReview={decision:'APPROVED',reason:'',reviewedAt:now,reviewedBy:req.admin._id};
@@ -332,6 +334,7 @@ export const listGateIn = asyncHandler(async (req, res) => {
 export const inspectGateIn = asyncHandler(async (req, res) => {
   const item = await findItem(req.params.id);
   if (!['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(item.workflowStage)) throw new AppError('Inspection is only available before physical gate-in.', 409);
+  if(item.status==='CANCELLED')throw new AppError('Cancelled booking cannot be inspected for Gate-in.',409);
   if (item.gateIn?.payment?.submittedAt && req.body?.corrections && Object.keys(req.body.corrections).length) throw new AppError('Container and rate-driving details cannot be changed after online payment submission. Contact billing support for a formal adjustment.', 409);
 
   // A successful inspection is committed together with physical entry by
@@ -407,6 +410,7 @@ export const submitGateInPayment = asyncHandler(async (req, res) => {
   throw new AppError('Admin payment recording is disabled. The client must submit online payment proof for independent verification.',403);
   const item = await findItem(req.params.id);
   if (!['READY_FOR_GATE_IN', 'GATE_IN_PAYMENT_SUBMITTED'].includes(item.workflowStage)) throw new AppError('Container is not ready for Gate-in payment.', 409);
+  if(item.status==='CANCELLED')throw new AppError('Cancelled booking is not eligible for Gate-in payments.',409);
   if (item.gateIn?.inspection?.status !== 'ACCEPTED') {
     const reason = item.gateIn?.inspection?.status === 'REJECTED' ? ` Inspection rejected: ${item.gateIn.inspection.rejectionReason || 'No reason provided.'}` : '';
     throw new AppError(`Gate-in inspection must be accepted before payment can be recorded.${reason}`, 409);
@@ -423,6 +427,7 @@ export const cancelGateInPayment = asyncHandler(async (req, res) => {
   throw new AppError('Payment cancellation is disabled. Use the verified invoice workflow.',403);
   const item = await findItem(req.params.id);
   if (!['READY_FOR_GATE_IN', 'GATE_IN_PAYMENT_SUBMITTED'].includes(item.workflowStage)) throw new AppError('Payment can only be cancelled before Gate-in is completed.', 409);
+  if(item.status==='CANCELLED')throw new AppError('This booking has already been cancelled.',409);
   if (!item.gateIn?.payment?.submittedAt) throw new AppError('There is no submitted Gate-in payment to cancel.', 409);
   const reason = String(req.body?.reason || '').trim().slice(0, 500);
   const now = new Date();
@@ -458,7 +463,7 @@ export const processGateIn = asyncHandler(async (req,res) => {
   let id;
   try{
     await session.withTransaction(async()=>{
-      const item=await PreAdvice.findOne({_id:req.params.id,workflowStage:{$in:['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED']}}).session(session);
+      const item=await PreAdvice.findOne({_id:req.params.id,status:'READY_FOR_GATE_IN',workflowStage:{$in:['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED']}}).session(session);
       if(!item)throw new AppError('Booking was already gated in or is not approved.',409);
       const Invoice=(await import('../models/Invoice.js')).default;
       const paid=await Invoice.findOne({booking:item._id,type:'GATE_IN',status:'PAID',balance:0}).session(session);
@@ -642,6 +647,39 @@ export const approveGateOut = asyncHandler(async (req, res) => {
 export const listRelease = asyncHandler(async (req, res) => {
   const { rows, pagination } = await listItems(buildOperationFilter(req.query, 'release'), req.query);
   res.json({ success: true, message: 'Release queue loaded.', data: { items: rows.map((row) => itemDto(row)), pagination } });
+});
+
+/** Recover a missing reference on an already approved, unpaid-free LEGACY pass.
+ * This never issues a replacement for a used/released pass. It is idempotent.
+ */
+export const ensureReleasePassReference = asyncHandler(async(req,res) => {
+  const session = await mongoose.startSession();
+  let reference, assigned = false;
+  try {
+    await session.withTransaction(async () => {
+      const item = await PreAdvice.findOne({
+        _id: req.params.id, deletedAt: null, workflowStage: 'READY_FOR_RELEASE',
+        'gateOut.approvalStatus': 'APPROVED', 'gateOut.releasedAt': null,
+      }).session(session);
+      if (!item || !item.gateOut?.approvedAt || !item.gateIn?.actualGateInAt)
+        throw new AppError('An approved, unreleased Gate-out is required to issue this reference.',409);
+      if (item.gateOut?.passUsedAt) throw new AppError('This Gate-out Pass has already been used.',409);
+      const Invoice = (await import('../models/Invoice.js')).default;
+      const paid = await Invoice.exists({booking:item._id,type:'GATE_OUT',status:'PAID',balance:0}).session(session);
+      if (!paid) throw new AppError('Gate-out payment must be verified before a reference can be issued.',409);
+      if (!item.gateOut.passReference) {
+        item.gateOut.passReference = newGatePassReference('GATE_OUT',item.gateOut.approvedAt);
+        await item.save({session});
+        await auditAdminAction({performedBy:req.admin._id,action:'LEGACY_GATE_OUT_PASS_REFERENCE_ISSUED',
+          changes:{module:'RELEASE_CONTAINER',bookingReference:item.bookingReference,
+            containerNumber:item.containerNumber,passReference:item.gateOut.passReference},session});
+        assigned=true;
+      }
+      reference=item.gateOut.passReference;
+    });
+  } finally {await session.endSession();}
+  if (assigned) emitToAdminModule(MODULES.RELEASE_CONTAINER,'release:queue-updated',{id:req.params.id,passReference:reference});
+  res.json({success:true,message:assigned?'Missing legacy Gate-out Pass reference issued. Print the updated authorized pass.':'Existing pass reference loaded.',data:{reference,assigned}});
 });
 
 export const releaseContainer = asyncHandler(async (req,res) => {

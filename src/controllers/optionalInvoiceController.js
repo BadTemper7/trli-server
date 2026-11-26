@@ -27,7 +27,7 @@ export const updateInvoiceOptionalCharges = asyncHandler(async(req,res)=>{
       updated=await Invoice.findOne({_id:req.params.id,type:'GATE_IN',status:'UNPAID'}).session(session);
       if(!updated)throw new AppError('Optional charges can only be edited before Gate-in payment is submitted.',409);
       booking=await PreAdvice.findById(updated.booking).session(session);
-      if(!booking||!['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))throw new AppError('Booking is no longer eligible for billing changes.',409);
+      if(!booking||booking.status==='CANCELLED'||!['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))throw new AppError('Booking is no longer eligible for billing changes.',409);
       await updateUnpaidInvoiceOptionalCharges(updated,booking,req.body?.rateIds,session,req.body?.manualAmounts||{});
       await updated.save({session});
       booking.gateIn.payment.amountDue=updated.total;
@@ -56,7 +56,7 @@ export const refreshUnpaidGateInInvoice = asyncHandler(async (req, res) => {
       if (!invoice) throw new AppError('Only an unpaid Gate-in invoice can be refreshed.',409);
       if (invoice.vatInclusive) throw new AppError('This historical VAT-inclusive invoice requires a formal billing adjustment. Its original tax treatment must be preserved.',409);
       booking = await PreAdvice.findById(invoice.booking).session(session);
-      if (!booking || booking.gateIn?.actualGateInAt || !['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))
+      if (!booking || booking.status==='CANCELLED' || booking.gateIn?.actualGateInAt || !['READY_FOR_GATE_IN','GATE_IN_PAYMENT_SUBMITTED'].includes(booking.workflowStage))
         throw new AppError('Gate-in has already been processed or the booking is no longer eligible for re-pricing.',409);
       const activePayment = await PaymentSubmission.exists({invoice:invoice._id,status:{$in:['PENDING_VERIFICATION','VERIFIED']}}).session(session);
       if (activePayment || Number(invoice.paidAmount||0)>0) throw new AppError('Submitted or verified payment prevents invoice re-pricing.',409);
