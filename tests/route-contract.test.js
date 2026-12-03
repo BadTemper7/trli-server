@@ -19,11 +19,11 @@ test('admin combined gate-out, release and invoices routes are mounted',()=>{
  assert.match(ops,/router\.post\('\/release\/:id',\s*validateId\(\),\s*requirePermission/);
  assert.doesNotMatch(ops,/router\.post\('\/gate-out\/:id\/approve'/);
 });
-test('financial PDFs and private payment proofs are route-protected',()=>{
+test('financial PDFs are admin-only and private payment proofs remain accessible',()=>{
  const client=read('../src/routes/invoiceRoutes.js');
  assert.match(client,/clientInvoices\.use\(auth\)/);
- assert.match(client,/clientInvoices\.get\('\/:id\/pdf',downloadFinancialPdf\)/);
- assert.match(client,/clientInvoices\.get\('\/:id\/receipt',downloadFinancialPdf\)/);
+ assert.match(client,/clientInvoices\.get\('\/:id\/pdf',denyClientOfficialDocument\)/);
+ assert.match(client,/clientInvoices\.get\('\/:id\/receipt',denyClientOfficialDocument\)/);
  assert.match(client,/clientInvoices\.get\('\/payments\/:id\/proof',proofFile\)/);
  assert.match(client,/adminInvoices\.use\(adminAuth,requirePasswordChanged\)/);
 });

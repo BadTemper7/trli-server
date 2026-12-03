@@ -274,6 +274,7 @@ export const proofFile = asyncHandler(async (req,res) => {
   return sendStoredDocument(res, 'payment-proofs', payment.proof);
 });
 export const downloadFinancialPdf = asyncHandler(async (req,res) => {
+  if(!req.admin)throw new AppError('Official documents are available to authorized terminal staff only.',403);
   const invoice=await Invoice.findOne({_id:req.params.id,...filterFor(req)}).lean();
   if(!invoice)throw new AppError('Invoice not found.',404);
   const receipt=req.path.endsWith('/receipt');
@@ -285,6 +286,6 @@ export const downloadFinancialPdf = asyncHandler(async (req,res) => {
   const settings=receipt?null:await SiteSettings.findOne({key:'COMPANY_CONTACT'}).lean();
   const pdf=receipt?renderFinancialPdf({invoice,booking,companyName:company?.companyName,payment}):renderServiceInvoicePdf({invoice,booking,companyName:company?.companyName,settings});
   res.type('application/pdf').set('Cache-Control','private,no-store')
-    .set('Content-Disposition',`${req.baseUrl === '/api/invoices' ? 'inline' : 'attachment'}; filename="${receipt?payment.receiptNumber:invoice.number}-${receipt?'receipt':'invoice'}.pdf"`)
+    .set('Content-Disposition',`attachment; filename="${receipt?payment.receiptNumber:invoice.number}-${receipt?'receipt':'invoice'}.pdf"`)
     .send(pdf);
 });

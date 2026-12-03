@@ -1,10 +1,11 @@
 import {Router} from 'express';
+import {denyClientOfficialDocument} from '../middleware/adminOnlyDocuments.js';
 import {deleteRecords} from '../controllers/bulkDeletionController.js';
 import {adminAuth,requirePasswordChanged} from '../middleware/adminAuth.js';
 import {auth} from '../middleware/auth.js';
 import {requirePermission} from '../middleware/requirePermission.js';
 import {MODULES,ACTIONS} from '../constants/permissions.js';
-import {adminContainers,clientContainers,containersSummary,adminDetail,clientDetail,addHistorical,editContainer,deleteContainer,printPass,clientPass,companies} from '../controllers/containerTrackingController.js';
+import {adminContainers,clientContainers,containersSummary,adminDetail,clientDetail,addHistorical,editContainer,deleteContainer,printPass,companies} from '../controllers/containerTrackingController.js';
 export const adminTracking=Router();adminTracking.use(adminAuth,requirePasswordChanged);
 adminTracking.get('/',requirePermission(MODULES.CONTAINER_TRACKING,ACTIONS.VIEW),adminContainers);
 adminTracking.get('/summary',requirePermission(MODULES.CONTAINER_TRACKING,ACTIONS.VIEW),containersSummary);
@@ -18,4 +19,4 @@ export const clientTracking=Router();clientTracking.use(auth);
 clientTracking.get('/',clientContainers);
 clientTracking.get('/summary',(req,res,next)=>{req.companyId=req.user.company._id;return containersSummary(req,res,next);});
 clientTracking.get('/:source/:id',clientDetail);
-clientTracking.get('/:source/:id/pass/:type',clientPass);
+clientTracking.get('/:source/:id/pass/:type',denyClientOfficialDocument);

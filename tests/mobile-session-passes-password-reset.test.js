@@ -63,11 +63,9 @@ test('Reset password policy demands an adequately strong new password',()=>{
  assert.equal(passwordIsStrong('LongEnoughPassword#123'),true);
 });
 
-test('Client documents hide print and download actions while admin keeps controls',()=>{
- const pass=read('client/src/components/booking/PassPreview.jsx');
- assert.doesNotMatch(pass,/>\s*Print\s*</);
- assert.doesNotMatch(pass,/>\s*Download\s*</);
- assert.match(pass,/toolbar=0/);
+test('Client gate-pass documents are denied while admin release still validates one-time references',()=>{
+ const routes=read('server/src/routes/containerTrackingRoutes.js');
+ assert.match(routes,/clientTracking\.get\('\/:source\/:id\/pass\/:type',denyClientOfficialDocument\)/);
  const component=read('client/src/components/documents/DocumentPreview.jsx');
  assert.match(component,/!readOnly/);
  const release=read('server/src/controllers/operationsController.js');

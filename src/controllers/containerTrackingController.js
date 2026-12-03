@@ -112,7 +112,7 @@ export const details=asyncHandler(async(req,res)=>{
     Invoice.find({booking:doc._id}).lean(),StorageMovement.find({container:doc._id}).sort({performedAt:1}).lean(),
   ]):[[],[]];
   const payments=invoices.length?await PaymentSubmission.find({invoice:{$in:invoices.map(i=>i._id)}}).select('invoice status reference amount method verifiedAt receiptNumber rejectionReason').lean():[];
-  res.json({success:true,data:{container:dto(doc,isLive?'LIVE':'HISTORICAL'),invoices,payments,movements,history:doc.history||[],passAvailability:{gateIn:!doc.deletedAt&&(isLive?canPrintGateIn(doc):canPrintHistorical(doc,'GATE_IN')),gateOut:!doc.deletedAt&&(isLive?canPrintGateOut(doc):canPrintHistorical(doc,'GATE_OUT'))}}});
+  res.json({success:true,data:{container:dto(doc,isLive?'LIVE':'HISTORICAL'),invoices,payments,movements,history:doc.history||[],passAvailability:{gateIn:!req.companyId&&!doc.deletedAt&&(isLive?canPrintGateIn(doc):canPrintHistorical(doc,'GATE_IN')),gateOut:!req.companyId&&!doc.deletedAt&&(isLive?canPrintGateOut(doc):canPrintHistorical(doc,'GATE_OUT'))}}});
 });
 export const adminDetail=(req,res,next)=>{req.allowArchived=true;return details(req,res,next);};
 export const clientDetail=(req,res,next)=>{req.companyId=req.user.company._id;return details(req,res,next);};
@@ -314,6 +314,7 @@ export const deleteContainer=asyncHandler(async(req,res)=>{
   res.json({success:true,message:'Container archived. Financial and audit history are retained.'});
 });
 export const printPass=asyncHandler(async(req,res)=>{
+  if(!req.admin)throw new AppError('Official documents are available to authorized terminal staff only.',403);
   const source=req.params.source,type=String(req.params.type||'').toUpperCase();
   if(!['GATE_IN','GATE_OUT'].includes(type))throw new AppError('Unknown pass type.',400);
   const doc=await load(source,req.params.id,req.companyId);
@@ -321,7 +322,6 @@ export const printPass=asyncHandler(async(req,res)=>{
   if(!authorized)throw new AppError('This pass is unavailable until the applicable approval is recorded.',403);
   if(!passReferenceFor(doc,type))throw new AppError('This older pass needs a reference. Ask an administrator to run the gate-pass reference migration.',409);
   const booking=source==='live'?doc:{...doc,gateIn:{...doc.gateIn,inspection:doc.gateIn?.inspection||{status:'ACCEPTED'}},gateOut:{...doc.gateOut,approvalStatus:doc.approvals?.gateOut?'APPROVED':'NONE'}};
-  const data=renderGatePassPdf({booking,type,previewOnly:Boolean(req.companyId)});
-  res.type('application/pdf').set('Cache-Control','private,no-store').set('Content-Disposition',`${req.companyId?'inline':req.query.download==='1'?'attachment':'inline'}; filename="${String(doc.containerNumber).replace(/[^A-Z0-9-]/ig,'')}-${type.toLowerCase()}-pass.pdf"`).send(data);
+  const data=renderGatePassPdf({booking,type});
+  res.type('application/pdf').set('Cache-Control','private,no-store').set('Content-Disposition',`${req.query.download==='1'?'attachment':'inline'}; filename="${String(doc.containerNumber).replace(/[^A-Z0-9-]/ig,'')}-${type.toLowerCase()}-pass.pdf"`).send(data);
 });
-export const clientPass=(req,res,next)=>{req.companyId=req.user.company._id;return printPass(req,res,next);};
